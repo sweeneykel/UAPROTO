@@ -204,29 +204,35 @@ void setup()
 
 
     /*********************************
-     *  step 4 : start camera web server
+     *  step 4 : initialize encoder before starting HTTP
     ***********************************/
-    startCameraServer();
-    Serial.printf("Camera ready: http://%s/\n", ipAddress.c_str());
+    // Start HTTP after encoder initialization so sampling can safely drive its LED.
 
 
-    /*********************************
-     *  step 5 : set up rotary encoder
-    ***********************************/
+    if (!camera_sample_api::initialize()) {
+        Serial.println("RGB sampling initialization failed.");
+    }
     if (rotary_encoder_control::begin()) {
-        Serial.println("Encoder ready. Rotate to select OLED square 1-4; click remains a test event.");
+        Serial.println("Encoder ready. Rotate to select OLED square 1-4; push to take an RGB sample.");
     } else {
         Serial.println("Encoder not detected; camera and OLED will continue. Check wiring and restart.");
     }
+    startCameraServer();
+    Serial.printf("Camera ready: http://%s/\n", ipAddress.c_str());
 }
 
 void loop()
 {
-    // Rotation selects a held OLED result. Click sampling and LEDs come later.
+    // Rotation selects a held result; a completed push captures a fresh sample.
     switch (rotary_encoder_control::pollEvent()) {
         case EncoderEvent::Previous: camera_sample_api::selectRelative(-1); break;
         case EncoderEvent::Next: camera_sample_api::selectRelative(1); break;
-        case EncoderEvent::SamplePressed: Serial.println("Encoder: SamplePressed (test only)"); break;
+        case EncoderEvent::SamplePressed:
+            Serial.println("Encoder: taking RGB sample");
+            if (!camera_sample_api::captureSample()) {
+                Serial.println("Encoder sample failed; previous readings retained.");
+            }
+            break;
         case EncoderEvent::None: break;
     }
 

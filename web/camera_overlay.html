@@ -78,7 +78,7 @@
     '<p id="rgb-sample-status" role="status">No sample taken.</p>' +
     '<table style="width:100%;text-align:left"><thead><tr><th>Square</th><th>R</th><th>G</th><th>B</th><th>Result</th></tr></thead>' +
     '<tbody id="rgb-sample-values"></tbody></table>' +
-    '<p>Readings stay fixed until the next sample. Live video continues. Values are not calibrated.</p>';
+    '<p>Push the rotary encoder to take a sample. Readings stay fixed until the next sample. Live video continues. Values are not calibrated.</p>';
   image.closest('figure').appendChild(panel);
   const button = panel.querySelector('#take-rgb-sample');
   const status = panel.querySelector('#rgb-sample-status');
@@ -87,7 +87,9 @@
     const row = rows.insertRow();
     [i, '-', '-', '-', 'Not sampled'].forEach(value => { row.insertCell().textContent = value; });
   }
+  let lastSequence = 0;
   function show(data) {
+    lastSequence = data.sequence;
     data.rgb.forEach((rgb, i) => {
       [i + 1, rgb.r, rgb.g, rgb.b, data.results[i].text].forEach((value, column) => {
         rows.rows[i].cells[column].textContent = value;
@@ -112,10 +114,23 @@
       button.disabled = false;
     }
   });
-  // Restore the last board-held reading after refreshing the browser page.
-  fetch('/rgb-sample', { cache: 'no-store' }).then(async response => {
-    if (response.ok) show(await response.json());
-    else if (response.status !== 404) status.textContent = 'Could not load previous sample.';
-  }).catch(() => { status.textContent = 'Could not load previous sample.'; });
+  // Pick up samples taken with the physical encoder, without reloading.
+  // Poll serially and never overwrite an in-flight browser sample/status.
+  async function refreshHeldSample() {
+    try {
+      if (!button.disabled && !document.hidden) {
+        const response = await fetch('/rgb-sample', { cache: 'no-store' });
+        if (response.ok) {
+          const data = await response.json();
+          if (!button.disabled && data.sequence > lastSequence) show(data);
+        }
+      }
+    } catch (error) {
+      // Keep held readings during connection loss; retry on the next poll.
+    } finally {
+      window.setTimeout(refreshHeldSample, 1000);
+    }
+  }
+  refreshHeldSample();
 })();
 </script>

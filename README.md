@@ -1,6 +1,6 @@
 # Camera analysis project outline
 
-Current increment: the working Wi-Fi camera baseline has been copied from camera_demo. Open camera_analysis_outline.ino as the Arduino sketch. The camera overlay and board-side RGB sampling are now implemented. The lookup structure and unmatched-result handling are implemented with four user-provided, square-specific prototype ranges. OLED output now selects squares 1-4 using encoder rotation. Encoder sampling and LED integration are deferred.
+Current increment: the working Wi-Fi camera baseline has been copied from camera_demo. Open camera_analysis_outline.ino as the Arduino sketch. The camera overlay and board-side RGB sampling are now implemented. The lookup structure and unmatched-result handling are implemented with four user-provided, square-specific prototype ranges. OLED output now selects squares 1-4 using encoder rotation. Encoder push and browser sampling share capture, lookup, OLED results, and indicator colors.
 
 Design: modular, independent, and as simple as possible. Modules exchange plain
 sample/result data and input events. The sketch coordinates them.
@@ -31,10 +31,12 @@ An encoder press samples all four regions from one frame. Hold the sample and
 results until another press. Rotation selects one of the four results for the
 OLED; selection stops at either end and never wraps.
 
-The LED is green once powered on and ready. Every sample press makes it yellow
-for 10 seconds. After that period, show red if ANY square has no lookup match;
-otherwise green. A new press starts a new sampling/yellow cycle. A mismatch
-never turns the LED red before the yellow period ends.
+The encoder LED is green when ready. Taking a browser RGB sample makes it
+yellow for at least 10 seconds, and longer if capture/processing is still active.
+After that, show red if ANY square has NO MATCH; otherwise green. Red stays on
+until the next sample starts, which restarts the yellow period. Capture failure
+restores the previous result color after yellow and retains the previous readings.
+Encoder-push sampling is implemented using the same capture flow as the browser.
 
 The lookup accepts RGB ranges and returns alphanumeric strings. Each unmatched
 square gets its own OLED error indication; its error code is TBD.
@@ -63,7 +65,6 @@ match the regions used by board-side averaging.
 - Initial OLED content before the first sample.
 - Handling capture/hardware failure separately from a lookup mismatch.
 - Final Qwiic wiring/address verification and encoder rotation direction.
-- Behavior of another press during an active 10-second yellow period.
 
 The camera baseline was copied into this project; source projects remain unchanged.
 
@@ -273,3 +274,36 @@ Hardware verification:
 4. With square 3 selected, take a new browser sample: it must remain square 3.
 5. Verify unmatched results, streaming, and rotation before a first sample.
 Encoder clicks remain Serial-only test events; LED behavior is unchanged.
+## Encoder indicator colors
+
+The indicator uses the Twist RGB registers and disables rotation-driven color
+changes. A mutex serializes LED writes with encoder polling on software I2C.
+The encoder initializes before the HTTP server starts. Browser sampling drives
+yellow immediately for at least 10 seconds, then green for all matches or held
+red for any NO MATCH. The timer is nonblocking and restarts for each new sample.
+Rotating the encoder does not clear red.
+
+Hardware check: boot green; take an RGB sample and observe yellow during work;
+verify yellow lasts at least 10 seconds, then any NO MATCH leaves red on while idle and rotating. Take another sample
+and verify yellow, then the new result color. Verify all matches returns green.
+Capture failure must restore the previous color after the yellow period. Encoder clicks remain test-only.
+
+## Encoder push sampling
+
+A completed encoder push now captures a fresh camera frame and analyzes all four
+RGB regions using the same flow as Take RGB Sample. No browser is required.
+Held readings, the selected OLED result, and the indicator update together.
+Yellow lasts at least 10 seconds, then green for all matches or red for any
+NO MATCH; red holds until the next sample starts. A new push during yellow
+takes a new sample and restarts the yellow timer. Rotation still selects 1-4.
+Capture failures preserve readings and restore the previous result color after
+yellow. A mutex serializes physical/browser captures and JSON result reads.
+
+The browser button remains available, and the page polls held results once per
+second to display samples taken with the encoder without a page reload.
+
+Hardware check: push with no browser open; check OLED and yellow/result colors.
+Rotate through results, then push again and confirm selection is retained.
+Open the browser and confirm readings match; leave it open and push again to
+verify automatic updates. Verify the browser button still samples, including
+when used around the same time as the encoder. Confirm streaming continues.

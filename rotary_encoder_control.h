@@ -8,5 +8,5 @@ bool begin();
 // Positive hardware count -> Next; negative -> Previous.
 // One completed click -> SamplePressed. No application action is performed here.
 EncoderEvent pollEvent();
-void setIndicator(IndicatorColor color); // Placeholder for a later increment.
+void setIndicator(IndicatorColor color); // Yellow starts/restarts a 10s minimum; result color is held afterward.
 }
